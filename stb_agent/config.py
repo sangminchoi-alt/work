@@ -22,6 +22,9 @@ DEFAULTS = {
             "command": "",
             "keymap": {},
         },
+        # 프로젝트 전용 리모컨 키 {이름: {"code": keycode, "desc": 설명, "channel": 채널 키 여부, "aliases": [...]}}
+        # python3 -m stb_agent learn-keys --save 로 실제 리모컨을 눌러 채울 수 있다
+        "custom_keys": {},
         # 펌웨어 버전을 읽을 파일 (없으면 ro.build.display.id)
         "version_file": "/system/usr/skb/version.txt",
     },
@@ -131,6 +134,9 @@ def load_config(path: str | None = None) -> dict:
         wf = REPO_DIR / ".slack_webhook"
         if wf.is_file():
             cfg["slack"]["webhook"] = wf.read_text().strip().splitlines()[0].strip()
+
+    from . import keys
+    keys.register(cfg["device"].get("custom_keys") or {})
 
     serial = cfg["device"]["serial"]
     if serial and ":" not in serial and serial.count(".") == 3:

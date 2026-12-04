@@ -57,3 +57,58 @@ def android_keycode(name: str) -> str:
 
 
 KEY_NAMES = list(KEYCODES.keys())
+
+# 채널을 바꾸는 키 (누른 뒤 튜닝/첫 화면 로그를 기다린다)
+CHANNEL_KEYS = {"CH_UP", "CH_DOWN", "LAST_CH"} | {str(i) for i in range(10)}
+
+# 프로젝트 전용 키 (config.json 의 device.custom_keys). {이름: {"code", "desc", "channel"}}
+CUSTOM: dict = {}
+
+
+def register(custom: dict) -> None:
+    """프로젝트 전용 키를 등록한다. 표준 키 이름(LAST_CH 등)을 쓰면 그 키의 keycode 를 바꾼다.
+
+    custom 예) {"PREV_CH": {"code": 389, "desc": "이전 채널로 돌아간다", "channel": true,
+                            "aliases": ["이전채널"]},
+                "FAVORITE": 391}
+    """
+    for raw, v in (custom or {}).items():
+        if isinstance(v, int) or (isinstance(v, str) and v.isdigit()):
+            v = {"code": int(v)}
+        if not isinstance(v, dict) or "code" not in v:
+            raise ValueError(f"device.custom_keys.{raw}: code 가 필요합니다")
+        name = str(raw).strip().upper().replace(" ", "_")
+        KEYCODES[name] = int(v["code"])
+        CUSTOM[name] = {"code": int(v["code"]), "desc": v.get("desc", ""), "channel": bool(v.get("channel"))}
+        if v.get("channel"):
+            CHANNEL_KEYS.add(name)
+        elif name not in ("CH_UP", "CH_DOWN", "LAST_CH"):
+            CHANNEL_KEYS.discard(name)
+        for a in v.get("aliases", []):
+            ALIASES[str(a).strip()] = name
+            ALIASES[str(a).strip().upper().replace(" ", "_")] = name
+    KEY_NAMES[:] = list(KEYCODES.keys())
+
+
+def custom_help() -> str:
+    """LLM 에 줄 프로젝트 전용 키 설명."""
+    if not CUSTOM:
+        return ""
+    rows = [f"{n}({v['desc']})" if v["desc"] else n for n, v in CUSTOM.items()]
+    return "이 STB 전용 키: " + ", ".join(rows)
+
+
+_ANDROID_NAMES: dict = {}
+
+
+def android_names(path: str) -> dict:
+    """KeyEvent.java 에서 {keycode: 'KEYCODE_XXX'} 를 읽는다 (SKB_FUNC 같은 벤더 키 이름 확인용)."""
+    if not _ANDROID_NAMES:
+        import re
+        try:
+            text = open(path, encoding="utf-8", errors="replace").read()
+        except OSError:
+            return {}
+        for name, code in re.findall(r"int\s+(KEYCODE_\w+)\s*=\s*(\d+)\s*;", text):
+            _ANDROID_NAMES.setdefault(int(code), name)
+    return _ANDROID_NAMES

@@ -16,7 +16,7 @@ VERDICTS = {
 }
 
 
-CHANNEL_KEYS = {"CH_UP", "CH_DOWN", "LAST_CH"} | {str(i) for i in range(10)}
+CHANNEL_KEYS = keymod.CHANNEL_KEYS  # config 의 custom_keys 에서 channel=true 인 키도 들어간다
 SERIOUS = ("APP_CRASH", "ANR", "NATIVE_CRASH", "SYSTEM_RESTART")
 
 
@@ -55,6 +55,8 @@ class Toolbox:
     # ---------- 스키마 ----------
     def specs(self) -> list:
         key_desc = "키 이름: " + ", ".join(keymod.KEY_NAMES)
+        if keymod.custom_help():
+            key_desc += ". " + keymod.custom_help()
         t = [
             _fn("press_keys",
                 "리모컨 키를 차례로 누른 뒤 wait_after_sec 만큼 기다리고 화면을 캡처해서 보여준다. "

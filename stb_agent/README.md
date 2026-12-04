@@ -72,6 +72,29 @@ STB/LLM 없이 흐름만 보려면 `--mock` (이상 주입: `MOCK_FAULT="freeze@
 `record_result`, `report_bug`, `note`, `finish`.
 매 행동 뒤 새 크래시/ANR 로그가 생기면 결과에 경고가 자동으로 붙는다.
 
+## SKB 전용 리모컨 키
+
+`KeyEvent.java` 에는 SKB 전용 키코드 `KEYCODE_SKB_FUNC_01~70`(385~454)이 있지만 각 키의 기능은 적혀 있지 않다.
+에이전트가 이 키를 쓰게 하려면 `config.json` 의 `device.custom_keys` 에 이름, 키코드, 설명을 등록한다.
+등록한 키와 설명은 LLM 이 받는 키 안내에 들어가고, 시나리오에서도 이름으로 쓸 수 있다.
+
+```json
+"custom_keys": {
+  "PREV_CH":  {"code": 389, "desc": "이전 채널로 돌아간다", "channel": true, "aliases": ["이전채널"]},
+  "FAVORITE": {"code": 391, "desc": "선호 채널 목록을 연다"}
+}
+```
+
+- `channel: true` 면 채널 키로 보고, 누른 뒤 튜닝/첫 I-frame 로그를 기다린다.
+- 표준 키 이름(예: `LAST_CH`)으로 등록하면 그 키의 keycode 를 바꾼다.
+
+키코드를 모르면 실제 리모컨으로 확인한다. 실행해 두고 특수 키를 하나씩 누르면 keyCode, Android 이름,
+BTV 앱이 붙인 이름(`KeyEventManager: onKeyDown`)을 보여 주고, `--save` 면 끝난 뒤 이름/설명을 물어 저장한다.
+
+```bash
+python3 -m stb_agent learn-keys --save
+```
+
 ## IR 블래스터
 
 `device.input` 을 `"ir"` 로 바꾸고 `device.ir.command` 에 키 하나 보내는 명령을 적는다.

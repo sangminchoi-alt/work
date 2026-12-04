@@ -6,6 +6,7 @@
   python3 -m stb_agent repro --file voc_issue.md               # 또는 repro "채널 전환 중 검은 화면 ..."
   python3 -m stb_agent aging --action zap --key CH_UP --count 300 --interval 10
   python3 -m stb_agent aging --action reboot --count 100
+  python3 -m stb_agent learn-keys --save                       # SKB 리모컨 전용 키 등록
 
 공통 옵션: --config 파일, --serial IP[:port], --mock (STB/LLM 없이 흐름 확인), --json-tools
 """
@@ -185,6 +186,10 @@ def main(argv=None):
     ap.add_argument("--boot-timeout", type=float, default=600)
     ap.add_argument("--no-llm", action="store_true", help="LLM 분석 없이 규칙만")
 
+    lp = sub.add_parser("learn-keys", parents=[common], help="리모컨 키를 눌러 keycode/앱 키 이름 확인")
+    lp.add_argument("--save", action="store_true", help="끝난 뒤 이름/설명을 물어보고 config.json 에 저장")
+    lp.add_argument("--seconds", type=float, help="이 시간이 지나면 자동으로 끝냄 (기본: Ctrl-C 까지)")
+
     args = p.parse_args(argv)
     cfg = load_config(args.config)
     if args.serial:
@@ -199,6 +204,17 @@ def main(argv=None):
 
     if args.cmd == "check":
         return cmd_check(cfg, args)
+    if args.cmd == "learn-keys":
+        from . import learnkeys
+        if args.mock:
+            from .mock import MockAdb
+            adb = MockAdb()
+        else:
+            from .device import Adb
+            adb = Adb(cfg["device"]["serial"])
+            if not adb.ensure_online(10):
+                sys.exit(f"에러: adb 연결 실패: {cfg['device']['serial']}")
+        return learnkeys.run(cfg, adb, args.save, args.seconds)
     if args.cmd == "aging":
         return cmd_aging(cfg, args)
     return cmd_agent(cfg, args, args.cmd)

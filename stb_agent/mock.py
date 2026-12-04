@@ -82,6 +82,7 @@ class MockAdb:
         name = {str(v): k for k, v in KEYCODES.items()}.get(str(code), str(code))
         self.keys.append(name)
         # BTV 앱처럼 키 처리/튜닝 로그를 남긴다 (LAST_CH 는 처리하지 않음)
+        self._log("I", "WindowManager", f"interceptKeyTi keyCode={code} down=true repeatCount=0 keyguardOn=false")
         app = {"CH_UP": "CHANNEL_UP", "CH_DOWN": "CHANNEL_DOWN", "LAST_CH": "NONE"}.get(name, name)
         self._log("D", "KeyEventManager", f"onKeyDown : {app}")
         if name == "HOME":
