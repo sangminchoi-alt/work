@@ -7,3 +7,4 @@ android-cts_verifier/
 stb_agent_runs/
 stb_agent/config.json
 __pycache__/
+fw_certi_release_v1.0/
