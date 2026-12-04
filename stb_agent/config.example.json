@@ -1,0 +1,32 @@
+{
+  "device": {
+    "serial": "192.168.201.53:5555",
+    "input": "adb",
+    "ir": {
+      "command": "",
+      "keymap": {}
+    }
+  },
+  "hdmi": {
+    "enabled": true,
+    "video_device": "USB3.0 Video",
+    "record": true
+  },
+  "llm": {
+    "base_url": "http://<사내 LLM 서버>:8000/v1",
+    "model": "Qwen2.5-VL-32B-Instruct",
+    "api_key": "",
+    "tool_mode": "native",
+    "keep_images": 3
+  },
+  "agent": {
+    "max_steps": 80,
+    "allow_shell": true
+  },
+  "log": {
+    "extra_patterns": {}
+  },
+  "slack": {
+    "enabled": false
+  }
+}

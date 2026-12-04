@@ -4,3 +4,6 @@
 .ftp_credentials
 .slack_webhook
 android-cts_verifier/
+stb_agent_runs/
+stb_agent/config.json
+__pycache__/
