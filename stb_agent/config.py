@@ -42,6 +42,9 @@ DEFAULTS = {
         "black_mean": 20,
         "black_std": 8,
         "freeze_diff": 0.8,
+        # HDMI 캡처 경로(동글 → ffmpeg → 프레임 파일) 지연. 로그로 첫 화면을 확인한 뒤 이만큼 지난 프레임을
+        # 캡처해야 실제로 그 화면이 찍힌다 (USB Video 동글 실측 0.52~0.71초)
+        "capture_latency_sec": 0.8,
     },
     "llm": {
         # OpenAI 호환 엔드포인트 (vLLM: http://host:8000/v1, Ollama: http://host:11434/v1)
@@ -76,7 +79,12 @@ DEFAULTS = {
         "key_trace": {
             "app_key": r"KeyEventManager: onKeyDown : (\S+)",
             "tune": r"tuneTV dataXML:(?:[^;]*;){9}([^;]*);(?:[^;]*;){3}([^;]*);",
+            # 채널을 바꾼 뒤 이 로그가 나오면 첫 화면이 표시된 것으로 보고 그때 캡처한다.
+            #   그룹1 = 튜닝 시작부터 첫 I-frame 표시까지 걸린 시간(ms)
+            "first_frame": r"first iframe displayed\s*:\s*\d+\s*,\s*start ~ now\s*:\s*(\d+)\s*ms",
         },
+        # first_frame 로그를 기다리는 최대 시간(초). 숫자 키 입력은 약 3초 뒤에 튜닝된다
+        "first_frame_timeout": 10,
     },
     "slack": {
         "enabled": False,

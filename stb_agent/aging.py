@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 import statistics
 import time
 
@@ -36,6 +37,9 @@ class AgingRunner:
         self.anomalies: list = []
         self.slack_sent = 0
         self.last_types: tuple = ()
+        kt = session.cfg["log"].get("key_trace") or {}
+        self.rx_first_frame = re.compile(kt["first_frame"]) if kt.get("first_frame") else None
+        self.first_frame_timeout = float(session.cfg["log"].get("first_frame_timeout", 10))
 
     def describe(self) -> str:
         if self.action == "reboot":
@@ -48,7 +52,8 @@ class AgingRunner:
         s = self.s
         mark = s.log.mark()
         up_before = s.adb.uptime()
-        row = {"iter": i, "time": time.strftime("%H:%M:%S"), "change_sec": "", "boot_sec": "", "_mark": mark}
+        row = {"iter": i, "time": time.strftime("%H:%M:%S"), "change_sec": "", "first_frame_ms": "",
+               "boot_sec": "", "_mark": mark}
         found = []
 
         if self.action == "reboot":
@@ -61,12 +66,23 @@ class AgingRunner:
                 row["boot_sec"] = round(boot + 15, 1)
             time.sleep(self.settle)
         else:
-            ref = s.screen._read(timeout=3)
+            ref = None if (self.rx_first_frame and self.action == "zap") else s.screen._read(timeout=3)
+            last_mark = mark
             for j, k in enumerate(self.keys):
+                last_mark = s.log.mark()
                 s.input.press(k)
                 if j < len(self.keys) - 1:
                     time.sleep(0.8)
-            if ref is not None and self.action == "zap":
+            if self.rx_first_frame and self.action == "zap":
+                # 첫 I-frame 표시 로그가 나오면 화면이 나온 것으로 본다
+                m, waited = s.log.wait_for(self.rx_first_frame, last_mark, self.first_frame_timeout)
+                if m:
+                    row["change_sec"] = waited
+                    row["first_frame_ms"] = int(m.group(1)) if m.lastindex else ""
+                    time.sleep(float(s.cfg["hdmi"].get("capture_latency_sec", 0)))  # 캡처 경로 지연만큼
+                else:
+                    found.append(("NO_FIRST_FRAME", f"{self.first_frame_timeout:.0f}초 안에 첫 화면 표시 로그 없음"))
+            elif ref is not None and self.action == "zap":
                 m = s.screen.wait_change(ref, timeout=max(self.settle, 8))
                 row["change_sec"] = m["sec"] if m["changed"] else ""
                 if not m["changed"]:
@@ -150,7 +166,7 @@ class AgingRunner:
     def run(self) -> str:
         s = self.s
         csv_path = s.report.dir / "aging.csv"
-        fields = ["iter", "time", "change_sec", "boot_sec", "black_ratio", "motion_avg",
+        fields = ["iter", "time", "change_sec", "first_frame_ms", "boot_sec", "black_ratio", "motion_avg",
                   "longest_still_sec", "brightness", "errors", "anomalies"]
         print(f"에이징 시작: {self.describe()}")
         stopped = ""
@@ -165,7 +181,7 @@ class AgingRunner:
                     fcsv.flush()
                     self.rows.append({k: row[k] for k in fields})
                     status = row["anomalies"] or "OK"
-                    print(f"[{row['time']}] {i}/{self.count} change={row['change_sec']}s "
+                    print(f"[{row['time']}] {i}/{self.count} change={row['change_sec']}s ff={row['first_frame_ms']}ms "
                           f"black={row.get('black_ratio')} motion={row.get('motion_avg')} -> {status}", flush=True)
                     types = tuple(sorted(t for t, _ in row["_found"]))
                     if types and types == self.last_types:
@@ -196,8 +212,12 @@ class AgingRunner:
                  f"- 이상 회차: {len(self.anomalies)}회 " + (json.dumps(by_type, ensure_ascii=False) if by_type else "")]
         if changes:
             q = statistics.quantiles(changes, n=20) if len(changes) >= 2 else [changes[0]] * 19
-            lines.append(f"- 화면 전환 시간(근사): 평균 {statistics.mean(changes):.2f}s, 중앙 {statistics.median(changes):.2f}s, "
+            lines.append(f"- 키~첫 화면 시간: 평균 {statistics.mean(changes):.2f}s, 중앙 {statistics.median(changes):.2f}s, "
                          f"p95 {q[18]:.2f}s, 최대 {max(changes):.2f}s (n={len(changes)})")
+        ffs = [r["first_frame_ms"] for r in self.rows if isinstance(r["first_frame_ms"], int)]
+        if ffs:
+            lines.append(f"- 튜닝~첫 화면(로그): 평균 {statistics.mean(ffs):.0f}ms, 중앙 {statistics.median(ffs):.0f}ms, "
+                         f"최대 {max(ffs)}ms (n={len(ffs)})")
         if boots:
             lines.append(f"- 부팅 시간: 평균 {statistics.mean(boots):.1f}s, 최대 {max(boots):.1f}s (n={len(boots)})")
         lines.append(f"- 회차별 측정값: `aging.csv`")

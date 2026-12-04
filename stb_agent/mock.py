@@ -1,12 +1,14 @@
 """STB/LLM 없이 흐름을 확인하는 가짜 장치와 가짜 모델 (--mock).
 
 가짜 STB 는 live / home / guide 화면 상태를 가지며, ffmpeg 테스트 패턴으로 화면을 만든다.
-MOCK_FAULT 환경변수로 이상을 넣을 수 있다:  freeze@3 (3번째 채널 전환 뒤 영상 멈춤), crash@5, black@4
+MOCK_FAULT 환경변수로 이상을 넣을 수 있다:  freeze@3 (3번째 채널 전환 뒤 영상 멈춤), crash@5, black@4,
+  noframe@2 (2번째 전환 뒤 첫 화면 로그 없음)
 """
 from __future__ import annotations
 
 import json
 import os
+import sys
 import subprocess
 import tempfile
 import time
@@ -51,7 +53,10 @@ class MockAdb:
         return 0, ""
 
     def logcat_cmd(self, first):
-        return ["tail", "-n", "0", "-F", self.logfile]
+        # tail -F 는 파일로 내보낼 때 블록 버퍼라 늦게 도착한다. 줄 단위로 바로 내보내는 작은 follower 를 쓴다
+        follower = ("import sys,time\nf=open(sys.argv[1])\nwhile True:\n"
+                    " l=f.readline()\n if l: sys.stdout.write(l); sys.stdout.flush()\n else: time.sleep(0.05)\n")
+        return [sys.executable, "-u", "-c", follower, self.logfile]
 
     def ensure_online(self, wait=0):
         return True
@@ -92,6 +97,9 @@ class MockAdb:
             self._log("I", "TvPlayer", f"tune channel {self.channel}")
             self._log("D", "MainNativePlayer", f"BTF|tuneTV||802|IN|tuneTV dataXML:239.0.0.1;1;2;3;4;5;6;7;8;"
                       f"{self.channel};1;1;1;Mock채널{self.channel};0;100")
+            if self.faults.get("noframe") != self.zaps:
+                self._log("D", "BOXKEY-MEDIA", f"**_** [DEVICE 0] first iframe displayed : {int(time.time() * 1000)} "
+                          f",start ~ now : {350 + self.zaps} ms  @@INFO:IptvSocPlayer.cpp(971)")
             if self.faults.get("freeze") == self.zaps:
                 self.frozen = True
             if self.faults.get("black") == self.zaps:

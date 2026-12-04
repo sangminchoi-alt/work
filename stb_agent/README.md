@@ -57,6 +57,11 @@ STB/LLM 없이 흐름만 보려면 `--mock` (이상 주입: `MOCK_FAULT="freeze@
 - **로그 근거**: 키를 누를 때마다 logcat 에서 앱이 받은 키(`KeyEventManager: onKeyDown`)와
   튜닝된 채널(`tuneTV`)을 뽑아 결과에 붙인다. 앱이 키를 `NONE` 으로 처리했거나 채널 키인데 튜닝이 없으면 ⚠ 경고.
   패턴은 `config.json` 의 `log.key_trace` (BTV 앱 기준).
+- **채널 전환 캡처 시점**: 채널 키(CH_UP/CH_DOWN/LAST_CH/숫자)를 누르면 정해진 시간을 기다리지 않고
+  `first iframe displayed ... start ~ now : N ms` 로그(`log.key_trace.first_frame`)가 나올 때까지 기다린 뒤,
+  HDMI 캡처 경로 지연(`hdmi.capture_latency_sec`, 기본 0.8초, USB Video 동글 실측 0.52~0.71초)만큼 지나서 캡처한다.
+  `log.first_frame_timeout`(기본 10초) 안에 로그가 없으면 ⚠ 경고(에이징은 `NO_FIRST_FRAME` 이상).
+  N ms 는 튜닝~첫 화면 시간으로 결과와 `aging.csv` 의 `first_frame_ms` 에 남는다.
 - **경고 뒤 PASS 되묻기**: ⚠ 경고가 있었던 단계를 PASS 로 기록하려 하면 한 번 거절하고 기대 결과와 다시 비교하게 한다.
 - **자동 로그 검사**: 끝날 때 테스트 전체 logcat 의 크래시/ANR/시스템 재시작과 STB 재부팅을 코드가 직접 검사한다.
 

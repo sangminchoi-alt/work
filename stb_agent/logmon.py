@@ -44,6 +44,10 @@ class LogMonitor:
         self.path.touch()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
+        # 로그가 실제로 들어오기 시작할 때까지 기다린다 (그 전에 누른 키의 로그를 놓치지 않도록)
+        end = time.time() + 5
+        while time.time() < end and self.mark() == 0:
+            time.sleep(0.1)
 
     def stop(self):
         self._stop.set()
@@ -86,6 +90,18 @@ class LogMonitor:
             start = max(offset, size - max_bytes)
             f.seek(start)
             return f.read().decode("utf-8", "replace")
+
+    def wait_for(self, rx, since: int, timeout: float) -> tuple:
+        """since 이후에 rx 와 맞는 줄이 나올 때까지 기다린다. (match, 걸린 초) 또는 (None, timeout)."""
+        start = time.time()
+        while True:
+            for line in self.read_since(since).splitlines():
+                m = rx.search(line)
+                if m:
+                    return m, round(time.time() - start, 2)
+            if time.time() - start >= timeout:
+                return None, timeout
+            time.sleep(0.1)
 
     def tail(self, lines: int = 80, pattern: str = "", since: int = 0) -> str:
         text = self.read_since(since)

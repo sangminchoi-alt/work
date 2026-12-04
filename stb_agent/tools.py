@@ -49,6 +49,8 @@ class Toolbox:
         kt = self.cfg["log"].get("key_trace") or {}
         self.rx_app = re.compile(kt["app_key"]) if kt.get("app_key") else None
         self.rx_tune = re.compile(kt["tune"]) if kt.get("tune") else None
+        self.rx_first_frame = re.compile(kt["first_frame"]) if kt.get("first_frame") else None
+        self.first_frame_timeout = float(self.cfg["log"].get("first_frame_timeout", 10))
 
     # ---------- 스키마 ----------
     def specs(self) -> list:
@@ -140,7 +142,7 @@ class Toolbox:
         self.warnings.append(msg.splitlines()[0] + " " + serious[0]["type"])
         return msg
 
-    def _trace(self, names: list) -> str:
+    def _trace(self, names: list, ff: dict | None = None) -> str:
         """방금 누른 키를 앱이 어떻게 처리했고 어느 채널로 튜닝됐는지 logcat 으로 확인한다."""
         if not (self.rx_app or self.rx_tune):
             return ""
@@ -172,6 +174,12 @@ class Toolbox:
             if self.channels:
                 prev = f", 직전 채널: {self.channels[-2]}" if len(self.channels) > 1 else ""
                 out.append(f"현재 채널(로그 기준): {self.channels[-1]}{prev}")
+        if ff is not None:
+            if ff["ms"] is None:
+                out.append(f"⚠ 첫 화면(I-frame) 표시 로그가 {ff['waited']:.0f}초 안에 나오지 않음: 영상이 나오지 않았을 수 있다")
+            else:
+                out.append(f"첫 화면 표시: 튜닝 후 {ff['ms']} ms (키 입력 {ff['waited']}초 뒤 로그 확인, "
+                           f"캡처 지연 {self.cfg['hdmi'].get('capture_latency_sec', 0)}초 보정 후 캡처)")
         self.warnings += [l for l in out if l.startswith("⚠")]
         return "[로그로 확인]\n" + "\n".join(out)
 
@@ -194,21 +202,30 @@ class Toolbox:
         if len(keys) > 30:
             return ToolResult("오류: 한 번에 30개까지만 누를 수 있음")
         self._mark_step()
-        names = []
-        for i, k in enumerate(keys):
-            name = keymod.normalize(k)
-            self.s.input.press(name, long_press and len(keys) == 1)
-            names.append(name)
-            if i < len(keys) - 1:
+        names = [keymod.normalize(k) for k in keys]
+        last_mark = self.step_mark
+        for i, name in enumerate(names):
+            last_mark = self.s.log.mark()  # 마지막 키 직전 위치 (채널 전환 대기 기준)
+            self.s.input.press(name, long_press and len(names) == 1)
+            if i < len(names) - 1:
                 time.sleep(max(0.2, float(interval_sec)))
-        wait = max(0.0, min(float(wait_after_sec), 30))
-        if any(n.isdigit() for n in names):
-            wait = max(wait, 6.0)  # 숫자 입력은 약 3초 뒤 튜닝되고, 영상이 나오기까지 더 걸린다
-        time.sleep(wait)
+        ff = self._wait_first_frame(names, last_mark)
+        if ff is None:  # 채널 키가 아니면 지정한 시간만큼 기다린다
+            time.sleep(max(0.0, min(float(wait_after_sec), 30)))
         img, desc = self._capture("after_" + names[-1])
         text = f"누름: {' '.join(names)}. 현재 화면: {desc}"
-        trace = self._trace(names)
+        trace = self._trace(names, ff)
         return ToolResult(text + ("\n" + trace if trace else ""), img)
+
+    def _wait_first_frame(self, names: list, since: int):
+        """채널 키를 눌렀으면 첫 I-frame 표시 로그가 나올 때까지 기다린다.
+        채널 키가 아니거나 패턴이 없으면 None, 아니면 {"ms": 튜닝~첫 화면(ms) | None, "waited": 초}."""
+        if not self.rx_first_frame or not any(n in CHANNEL_KEYS for n in names):
+            return None
+        m, waited = self.s.log.wait_for(self.rx_first_frame, since, self.first_frame_timeout)
+        if m:
+            time.sleep(float(self.cfg["hdmi"].get("capture_latency_sec", 0)))  # 캡처 경로 지연만큼
+        return {"ms": int(m.group(1)) if m and m.lastindex else (0 if m else None), "waited": waited}
 
     def t_input_text(self, text="", **_):
         self._mark_step()
@@ -225,8 +242,9 @@ class Toolbox:
         self._mark_step()
         self.s.input.press(name)
         m = self.s.screen.wait_change(ref, float(timeout_sec))
+        ff = self._wait_first_frame([name], self.step_mark)
         img, desc = self._capture("measured_" + name)
-        trace = self._trace([name])
+        trace = self._trace([name], ff)
         if m["changed"]:
             txt = f"{name}: {m['sec']}초 후 화면 바뀜 (중간 검은 화면 {'있음' if m['saw_black'] else '없음'}). {desc}"
         else:
