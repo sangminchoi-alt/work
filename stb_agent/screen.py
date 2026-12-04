@@ -187,8 +187,11 @@ class HdmiSource(ScreenSource):
         err = (self.work / "ffmpeg.log").read_text(errors="replace")[-800:]
         self.stop()
         raise RuntimeError(
-            f"HDMI 캡처 시작 실패 ('{h['video_device']}'). "
-            f"장치 이름은 ffmpeg -f avfoundation -list_devices true -i \"\" 로 확인하세요.\n{err}")
+            f"HDMI 캡처 시작 실패 ('{h['video_device']}'): 15초 안에 프레임이 오지 않음.\n"
+            "  - 실행 중인 앱(터미널/Claude)에 카메라 권한이 있는지 확인: "
+            "시스템 설정 > 개인정보 보호 및 보안 > 카메라\n"
+            "  - STB HDMI 출력이 캡처 장치에 연결되어 있고 STB 가 켜져 있는지 확인\n"
+            "  - 장치 이름 확인: ffmpeg -f avfoundation -list_devices true -i \"\"\n" + err)
 
     def stop(self):
         if self.proc and self.proc.poll() is None:

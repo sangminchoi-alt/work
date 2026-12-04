@@ -62,7 +62,22 @@ def cmd_check(cfg, args):
         out = subprocess.run(["ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
                              capture_output=True).stderr.decode(errors="replace")
         if f"] {cfg['hdmi']['video_device']}" in out:
-            print(f"    OK '{cfg['hdmi']['video_device']}'")
+            import tempfile
+            from .screen import HdmiSource
+            d = Path(tempfile.mkdtemp(prefix="stb_agent_check_"))
+            src = HdmiSource(cfg, d / "frames", d / "work", None)
+            try:
+                src.start()
+                f = src.grab("check")
+                if not f:
+                    raise RuntimeError("프레임을 받지 못함")
+                print(f"    OK '{cfg['hdmi']['video_device']}' 프레임 수신: {src.describe(f)}")
+                print(f"       캡처: {f.path}")
+            except Exception as e:
+                ok = False
+                print("    장치는 있지만 " + str(e).replace("\n", "\n    "))
+            finally:
+                src.stop()
         else:
             ok = False
             print(f"    '{cfg['hdmi']['video_device']}' 없음. 연결된 장치:")

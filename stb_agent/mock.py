@@ -76,6 +76,9 @@ class MockAdb:
         from .keys import KEYCODES
         name = {str(v): k for k, v in KEYCODES.items()}.get(str(code), str(code))
         self.keys.append(name)
+        # BTV 앱처럼 키 처리/튜닝 로그를 남긴다 (LAST_CH 는 처리하지 않음)
+        app = {"CH_UP": "CHANNEL_UP", "CH_DOWN": "CHANNEL_DOWN", "LAST_CH": "NONE"}.get(name, name)
+        self._log("D", "KeyEventManager", f"onKeyDown : {app}")
         if name == "HOME":
             self.state = "home"
         elif name == "GUIDE":
@@ -87,6 +90,8 @@ class MockAdb:
             self.channel += 1 if name == "CH_UP" else -1
             self.black_until = time.time() + 0.6
             self._log("I", "TvPlayer", f"tune channel {self.channel}")
+            self._log("D", "MainNativePlayer", f"BTF|tuneTV||802|IN|tuneTV dataXML:239.0.0.1;1;2;3;4;5;6;7;8;"
+                      f"{self.channel};1;1;1;Mock채널{self.channel};0;100")
             if self.faults.get("freeze") == self.zaps:
                 self.frozen = True
             if self.faults.get("black") == self.zaps:
@@ -173,6 +178,9 @@ class MockLLM(LLMClient):
                 ("press_and_measure", {"key": "CH_UP"}),
                 ("check_video", {"seconds": 3}),
                 ("record_result", {"step": "2. 채널 올리기", "result": "PASS", "evidence": "전환 후 영상 움직임 정상"}),
+                ("press_keys", {"keys": ["LAST_CH"]}),
+                ("record_result", {"step": "3. 이전 채널", "result": "PASS", "evidence": "화면 정상"}),
+                ("record_result", {"step": "3. 이전 채널", "result": "FAIL", "evidence": "LAST_CH 가 NONE 으로 처리됨"}),
                 ("check_errors", {}),
                 ("finish", {"verdict": "PASS", "summary": "편성표 열기와 채널 전환이 정상 동작함"}),
             ],

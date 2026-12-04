@@ -16,9 +16,11 @@ ERROR_PATTERNS = {
     "NATIVE_CRASH": r"Fatal signal \d+|\*\*\* \*\*\* \*\*\* \*\*\*|backtrace:",
     "SYSTEM_RESTART": r"WATCHDOG KILLING|Watchdog.*GOODBYE|Exit zygote|system_server.*died",
     "LOW_MEMORY": r"lowmemorykiller.*[Kk]ill|lmkd.*[Kk]ill",
-    "MEDIA_ERROR": r"MediaCodec.*(error|Error)|ExoPlaybackException|AudioTrack.*dead|"
-                   r"(?:vdec|amvdec|decoder).*(?:error|fail)",
-    "TUNER_ERROR": r"(?:[Tt]uner|DVB|frontend).*(?:unlock|lock fail|signal lost)",
+    # api_error_policy 같은 설정 이름은 빼고 error/fail 이 단어로 나올 때만
+    "MEDIA_ERROR": r"MediaCodec.*\b[Ee]rror\b|ExoPlaybackException|AudioTrack.*\bdead\b|"
+                   r"(?:vdec|amvdec|decoder).*\b(?:[Ee]rror|[Ff]ail(?:ed|ure)?)\b",
+    # dvb_tuner_unlock 같은 함수 이름은 정상 동작이라 단어 단위로만 본다
+    "TUNER_ERROR": r"(?:[Tt]uner|DVB|frontend)\b.*(?:\bunlocked\b|\block (?:fail|lost)|signal (?:lost|loss)|\bno signal\b)",
 }
 
 DISCONNECT_MARK = "==== [stb_agent] logcat 연결 끊김"

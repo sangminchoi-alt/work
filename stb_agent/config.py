@@ -69,6 +69,14 @@ DEFAULTS = {
         "clear_on_start": False,
         # 기본 패턴 외에 감지할 오류 패턴 {"이름": "정규식"}
         "extra_patterns": {},
+        # 키를 누른 뒤 logcat 에서 '앱이 키를 어떻게 처리했는지'와 '어느 채널로 튜닝했는지'를 뽑아
+        # 에이전트에게 근거로 준다 (BTV 앱 기준). 다른 앱이면 패턴을 바꾸거나 빈 문자열로 끈다.
+        #   app_key: 그룹1 = 앱이 해석한 키 이름 (NONE 이면 처리 안 함)
+        #   tune   : 그룹1 = 채널 번호, 그룹2 = 채널 이름
+        "key_trace": {
+            "app_key": r"KeyEventManager: onKeyDown : (\S+)",
+            "tune": r"tuneTV dataXML:(?:[^;]*;){9}([^;]*);(?:[^;]*;){3}([^;]*);",
+        },
     },
     "slack": {
         "enabled": False,

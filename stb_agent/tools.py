@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 
@@ -13,6 +14,10 @@ VERDICTS = {
     "explore": ["NO_ISSUE", "ISSUES_FOUND", "BLOCKED"],
     "repro": ["REPRODUCED", "NOT_REPRODUCED", "BLOCKED"],
 }
+
+
+CHANNEL_KEYS = {"CH_UP", "CH_DOWN", "LAST_CH"} | {str(i) for i in range(10)}
+SERIOUS = ("APP_CRASH", "ANR", "NATIVE_CRASH", "SYSTEM_RESTART")
 
 
 @dataclass
@@ -38,13 +43,20 @@ class Toolbox:
         self.step_mark = self.alert_mark
         self.errors_mark = 0  # check_errors 는 처음에 테스트 시작부터 본다
         self.last_image: str | None = None
+        self.channels: list = []      # 로그로 확인한 튜닝 채널 순서
+        self.warnings: list = []      # 마지막 record_result 이후의 ⚠ 경고
+        self.current_step: str | None = None  # 단계 모드에서 지금 진행 중인 단계 (None 이면 자유 모드)
+        kt = self.cfg["log"].get("key_trace") or {}
+        self.rx_app = re.compile(kt["app_key"]) if kt.get("app_key") else None
+        self.rx_tune = re.compile(kt["tune"]) if kt.get("tune") else None
 
     # ---------- 스키마 ----------
     def specs(self) -> list:
         key_desc = "키 이름: " + ", ".join(keymod.KEY_NAMES)
         t = [
             _fn("press_keys",
-                "리모컨 키를 차례로 누른 뒤 wait_after_sec 만큼 기다리고 화면을 캡처해서 보여준다. " + key_desc,
+                "리모컨 키를 차례로 누른 뒤 wait_after_sec 만큼 기다리고 화면을 캡처해서 보여준다. "
+                "결과에는 로그로 확인한 '앱이 받은 키'와 '채널 튜닝' 정보가 붙는다 (화면보다 정확한 근거). " + key_desc,
                 {"keys": {"type": "array", "items": {"type": "string"}, "description": "예: [\"DOWN\",\"DOWN\",\"OK\"]"},
                  "interval_sec": {"type": "number", "description": "키 사이 간격(초), 기본 0.8"},
                  "wait_after_sec": {"type": "number", "description": "마지막 키 후 대기(초), 기본 2"},
@@ -63,7 +75,8 @@ class Toolbox:
             _fn("get_ui",
                 "현재 포커스된 앱/액티비티와 화면의 텍스트 요소, 포커스 위치를 텍스트로 돌려준다 "
                 "(uiautomator). 메뉴 위치 파악에 유용. 영상 화면에서는 실패할 수 있다."),
-            _fn("input_text", "검색창 등 포커스된 입력 칸에 글자를 입력한다 (영문/숫자 권장).",
+            _fn("input_text", "검색창처럼 글자 입력 칸이 열려 있을 때만 쓴다. 채널 번호나 숫자 키는 "
+                              "이 도구가 아니라 press_keys 로 [\"1\",\"1\"] 처럼 누른다.",
                 {"text": {"type": "string"}}, ["text"]),
             _fn("read_log", "logcat 에서 최근 줄을 읽는다. pattern 은 정규식(대소문자 무시).",
                 {"pattern": {"type": "string"}, "lines": {"type": "integer", "description": "기본 60, 최대 200"},
@@ -83,7 +96,9 @@ class Toolbox:
                          "시나리오 단계 하나의 판정을 기록한다. 각 단계의 기대 결과를 확인한 직후 호출한다.",
                          {"step": {"type": "string", "description": "단계 번호와 짧은 이름"},
                           "result": {"type": "string", "enum": ["PASS", "FAIL", "BLOCKED", "SKIP"]},
-                          "evidence": {"type": "string", "description": "화면/로그에서 확인한 근거"}},
+                          "evidence": {"type": "string", "description": "화면/로그에서 확인한 근거"},
+                          "confirm": {"type": "boolean",
+                                      "description": "⚠ 경고가 있었는데도 PASS 라고 다시 확인했을 때만 true"}},
                          ["step", "result", "evidence"]))
         t.append(_fn("report_bug",
                      "결함을 보고한다. 현재 화면과 최근 오류 로그가 증거로 첨부된다.",
@@ -121,7 +136,44 @@ class Toolbox:
         serious = [e for e in errs if e["type"] in ("APP_CRASH", "ANR", "NATIVE_CRASH", "SYSTEM_RESTART", "ADB_DISCONNECT")]
         if not serious:
             return ""
-        return "⚠ 새 오류 로그 감지:\n" + "\n".join(f"- {e['type']}: {e['line'][:200]}" for e in serious)
+        msg = "⚠ 새 오류 로그 감지:\n" + "\n".join(f"- {e['type']}: {e['line'][:200]}" for e in serious)
+        self.warnings.append(msg.splitlines()[0] + " " + serious[0]["type"])
+        return msg
+
+    def _trace(self, names: list) -> str:
+        """방금 누른 키를 앱이 어떻게 처리했고 어느 채널로 튜닝됐는지 logcat 으로 확인한다."""
+        if not (self.rx_app or self.rx_tune):
+            return ""
+        time.sleep(0.5)  # logcat 파일에 기록될 시간
+        app_keys, tunes = [], []
+        for line in self.s.log.read_since(self.step_mark).splitlines():
+            if self.rx_app:
+                m = self.rx_app.search(line)
+                if m and not m.group(1).isdigit():  # 숫자 keycode 줄은 빼고 이름만
+                    app_keys.append(m.group(1))
+            if self.rx_tune:
+                m = self.rx_tune.search(line)
+                if m:
+                    num = m.group(1).lstrip("0") or "0"
+                    tunes.append(f"{num} {m.group(2) if m.lastindex and m.lastindex >= 2 else ''}".strip())
+        out = []
+        if self.rx_app:
+            out.append("앱이 받은 키: " + (" ".join(app_keys) if app_keys else "(로그 없음)"))
+            if "NONE" in app_keys:
+                out.append("⚠ 앱이 키를 처리하지 않음(NONE): 이 키는 이 STB 앱에서 아무 동작도 하지 않았다")
+        if self.rx_tune:
+            for t in tunes:
+                if not self.channels or self.channels[-1] != t:
+                    self.channels.append(t)
+            if tunes:
+                out.append("채널 튜닝: " + " → ".join(tunes))
+            elif any(n in CHANNEL_KEYS for n in names):
+                out.append("⚠ 채널 튜닝 로그 없음: 채널이 바뀌지 않았다")
+            if self.channels:
+                prev = f", 직전 채널: {self.channels[-2]}" if len(self.channels) > 1 else ""
+                out.append(f"현재 채널(로그 기준): {self.channels[-1]}{prev}")
+        self.warnings += [l for l in out if l.startswith("⚠")]
+        return "[로그로 확인]\n" + "\n".join(out)
 
     def _capture(self, tag: str) -> tuple:
         f = self.s.screen.grab(tag)
@@ -149,9 +201,14 @@ class Toolbox:
             names.append(name)
             if i < len(keys) - 1:
                 time.sleep(max(0.2, float(interval_sec)))
-        time.sleep(max(0.0, min(float(wait_after_sec), 30)))
+        wait = max(0.0, min(float(wait_after_sec), 30))
+        if any(n.isdigit() for n in names):
+            wait = max(wait, 6.0)  # 숫자 입력은 약 3초 뒤 튜닝되고, 영상이 나오기까지 더 걸린다
+        time.sleep(wait)
         img, desc = self._capture("after_" + names[-1])
-        return ToolResult(f"누름: {' '.join(names)}. 현재 화면: {desc}", img)
+        text = f"누름: {' '.join(names)}. 현재 화면: {desc}"
+        trace = self._trace(names)
+        return ToolResult(text + ("\n" + trace if trace else ""), img)
 
     def t_input_text(self, text="", **_):
         self._mark_step()
@@ -169,11 +226,12 @@ class Toolbox:
         self.s.input.press(name)
         m = self.s.screen.wait_change(ref, float(timeout_sec))
         img, desc = self._capture("measured_" + name)
+        trace = self._trace([name])
         if m["changed"]:
             txt = f"{name}: {m['sec']}초 후 화면 바뀜 (중간 검은 화면 {'있음' if m['saw_black'] else '없음'}). {desc}"
         else:
             txt = f"{name}: {timeout_sec}초 안에 화면이 바뀌지 않음 (검은 화면 {'계속' if m['saw_black'] else '없음'}). {desc}"
-        return ToolResult(txt, img)
+        return ToolResult(txt + ("\n" + trace if trace else ""), img)
 
     # --- 관찰 ---
     def t_look(self, **_):
@@ -247,9 +305,23 @@ class Toolbox:
         return ToolResult(out[-8000:] or "(출력 없음)")
 
     # --- 기록 ---
-    def t_record_result(self, step="", result="", evidence="", **_):
-        self.s.report.add_result(step, result.upper(), evidence, self.last_image)
-        return ToolResult(f"기록함: {step} = {result.upper()}")
+    def t_record_result(self, step="", result="", evidence="", confirm=False, **_):
+        result = result.upper()
+        if self.current_step is not None:
+            if not self.current_step:
+                return ToolResult("기록하지 않음: 아직 단계가 시작되지 않았다 (사전 조건 확인 중).")
+            step = self.current_step  # 단계 모드: 지금 단계 이름으로 기록
+        if result == "PASS" and self.warnings and not confirm:
+            w = "\n".join(f"- {x}" for x in self.warnings[-5:])
+            return ToolResult(
+                f"기록하지 않음: 이 단계를 하는 동안 아래 경고가 있었다.\n{w}\n"
+                "시나리오의 기대 결과와 다시 비교하라. 기대와 다르면 FAIL 로 기록하고, "
+                "그래도 PASS 가 맞다면 근거를 evidence 에 쓰고 confirm=true 로 다시 호출하라.")
+        if confirm and self.warnings:
+            evidence += " (경고 확인 후 PASS: " + "; ".join(self.warnings[-3:]) + ")"
+        self.s.report.add_result(step, result, evidence, self.last_image)
+        self.warnings = []
+        return ToolResult(f"기록함: {step} = {result}")
 
     def t_report_bug(self, title="", severity="major", description="", **_):
         errs = self.s.log.scan_errors(self.step_mark, context=12, limit=5)
